@@ -1,0 +1,69 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+Thumbs.db
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files（含機密，永遠不提交）
+.env
+.env*.local
+.env.local
+.env.development
+.env.production
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# SQLite 資料庫（含機密業務資料，永遠不提交）
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 可攜式 Node 執行環境（約 29MB + 數萬個檔案，不進版控）
+/node_portable/
+node.zip
+
+# 可攜式 PostgreSQL（本機開發用，約 1GB；pgdata 內含業務資料，永遠不提交）
+/postgres_portable/
+/pgdata/
+postgresql-*.zip
+
+# 一次性的救援／轉檔腳本與暫存產物（不屬於專案原始碼）
+recovered_page.txt
+restore.js
+reset_pwd*.js
+switch_to_sqlite.py
+update_prisma.py
+update_reports.py
+update_schema.py

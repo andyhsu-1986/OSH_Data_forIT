@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 資料庫連線位址一律由 .env 的 DATABASE_URL 提供，不可寫死。
+//
+// 現況（2026-08-19 起）：provider 已是 "postgresql"，開發與部署都用 PostgreSQL。
+//   本機：可攜式 PostgreSQL 16，埠號 5433（見 CLAUDE.md「本機 PostgreSQL」一節）
+//   部署：由該環境自己的 DATABASE_URL 指定
+//
+// 舊的 SQLite（prisma/dev.db）已停用，僅保留為備份，本檔案不再指向它。
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. UserPermission: 權限白名單（同時是登入帳號）
+model UserPermission {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  role               String    // 總處管理員 / 廠區主管 / 填報員
+  plantId            String    // 關聯廠區（總處管理員為 "HQ"）
+  passwordHash       String?   // bcrypt 雜湊後的密碼；null = 尚未設定密碼，無法登入
+  passwordSetAt      DateTime? // 密碼最後一次設定/變更的時間（兼作舊 Session 撤銷基準）
+  // true = 密碼是管理員代設的，使用者登入後必須先自行變更才能使用系統。
+  mustChangePassword Boolean   @default(false)
+  isActive           Boolean   @default(true) // false = 停用帳號但保留歷史紀錄關聯
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+// 2. SystemDictionary: 系統字典表
+model SystemDictionary {
+  id        String   @id @default(cuid())
+  category  String   // 分類名稱（HAZARD_TYPE / HAZARD_LEVEL / TRAINING_TOPIC / ACTION_TAKEN / PLANT）
+  value     String   // 字典值
+  plantId   String?  // 可選廠區關聯
+  region    String   // 台灣 / 大陸
+  isActive  Boolean  @default(true) // false = 停用新選取，但保留歷史紀錄顯示相容
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category, region, isActive])
+}
+
+// 3. HazardInspection: 安衛檢查總表
+model HazardInspection {
+  id                   String    @id @default(cuid())
+  plantId              String
+  inspectionSource     String    // 內部 / 外部
+  inspectionDate       DateTime
+  inspectingAgency     String?   // 檢查機構（外部檢查時填寫）
+  inspectorName        String    // 檢查人員
+  hazardDescription    String    // 缺失/危害描述
+  hazardType           String    // 危害類型
+  hazardLevel          String    // 危害等級
+  rootCause            String?   // 根本原因
+  correctiveAction     String?   // 矯正措施
+  preventiveAction     String?   // 預防措施
+  responsibleDept      String    // 責任部門
+  responsiblePerson    String    // 責任人
+  targetCompletionDate DateTime? // 預計完成日期
+  actualCompletionDate DateTime? // 實際完成日期
+  status               String    // 改善狀態（待改善 / 改善中 / 已結案）
+  submittedBy          String?   // 提交者信箱（稽核日誌）
+  reportWeek           Int?      // 申報週次
+  reportYear           Int?      // 申報年度
+  voidedAt             DateTime? // 總處標記作廢時間（不刪除原紀錄，統計自動排除）
+  voidedBy             String?   // 標記作廢之總處管理員信箱
+  voidReason           String?   // 作廢原因
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  @@index([plantId, inspectionDate])
+  @@index([status])
+  @@index([voidedAt])
+}
+
+// 4. ContractorViolation: 承攬商違規管理表
+model ContractorViolation {
+  id                  String    @id @default(cuid())
+  plantId             String
+  violationDate       DateTime  // 違規日期
+  contractorName      String    // 承攬商名稱
+  workArea            String?   // 違規作業區域
+  violationDetail     String    // 違規細節
+  actionTaken         String    // 處置措施
+  fineAmount          Decimal?  // 罰款金額（純數字, optional）
+  improvementPlan     String?   // 改善計畫
+  improvementDeadline DateTime? // 改善完成期限
+  submittedBy         String?   // 提交者信箱（稽核日誌）
+  reportWeek          Int?      // 申報週次
+  reportYear          Int?      // 申報年度
+  voidedAt            DateTime? // 總處標記作廢時間
+  voidedBy            String?   // 標記作廢之總處管理員信箱
+  voidReason          String?   // 作廢原因
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  @@index([plantId, violationDate])
+  @@index([voidedAt])
+}
+
+// 5. SafetyTrainingRecord: 教育訓練紀錄表
+model SafetyTrainingRecord {
+  id               String    @id @default(cuid())
+  plantId          String
+  targetAudience   String    // 參訓對象（員工 / 主管 / 承攬商 / 新進員工 / 全體）
+  trainingDate     DateTime  // 訓練日期
+  trainingTopic    String    // 訓練主題
+  trainingContent  String?   // 訓練內容
+  organizingDept   String    // 主辦部門
+  trainer          String?   // 講師／訓練機構
+  trainingLocation String?   // 訓練地點
+  attendeeCount    Int       // 參訓人數
+  durationHours    Float     // 訓練時數（小時）
+  totalManHours    Float     // 總人時數 (attendeeCount * durationHours)
+  submittedBy      String?   // 提交者信箱（稽核日誌）
+  reportWeek       Int?      // 申報週次
+  reportYear       Int?      // 申報年度
+  voidedAt         DateTime? // 總處標記作廢時間
+  voidedBy         String?   // 標記作廢之總處管理員信箱
+  voidReason       String?   // 作廢原因
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  @@index([plantId, trainingDate])
+  @@index([voidedAt])
+}
+
+// 6. OccupationalIncident: 職災與虛驚明細表
+model OccupationalIncident {
+  id               String    @id @default(cuid())
+  plantId          String
+  incidentLevel    String    // 事件等級（虛驚 / 輕傷 / 失能 / 死亡）
+  incidentDate     DateTime  // 發生日期
+  incidentTime     String?   // 發生時間（HH:mm，供 8 小時法定通報追溯）
+  department       String    // 發生部門
+  hazardCategory   String    // 危害類別
+  agent            String    // 媒介物
+  description      String    // 事故事實描述
+  rootCause        String?   // 根本原因分析
+  injuredPart      String?   // 受傷部位 (optional)
+  preventiveAction String?   // 防範對策
+  targetDate       DateTime? // 預計對策完成日
+  actualDate       DateTime? // 實際完成日
+  penaltyDesc      String?   // 處罰描述
+  penaltyAmount    Decimal?  // 罰款金額 (optional)
+  disabledDays     Int       @default(0) // 失能損失日數（SR 計算用，非失能事件填 0）
+  submittedBy      String?   // 提交者信箱（稽核日誌）
+  reportWeek       Int?      // 申報週次
+  reportYear       Int?      // 申報年度
+  voidedAt         DateTime? // 總處標記作廢時間
+  voidedBy         String?   // 標記作廢之總處管理員信箱
+  voidReason       String?   // 作廢原因
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  @@index([plantId, incidentDate])
+  @@index([incidentLevel])
+  @@index([voidedAt])
+}
+
+// 7. MonthlyHSEPersonnel: 人力配置月報表
+// 注意：同廠同月份唯一約束以 PostgreSQL partial unique index 實施：
+//   CREATE UNIQUE INDEX ... ON "MonthlyHSEPersonnel" ("plantId", "reportMonth")
+//   WHERE "deletedAt" IS NULL AND "voidedAt" IS NULL;
+// 讓總處作廢誤植月報後，該廠可立即重新補報正確月份。
+model MonthlyHSEPersonnel {
+  id                   String    @id @default(cuid())
+  reportMonth          String    // 申報月份 (格式: YYYY-MM)
+  plantId              String    // 廠區名稱
+  businessCategory     String    @default("") // 事業類別（第一類/第二/第三，大陸廠可空）
+  requiredCount        Int       // 應配置人數（開放輸入）
+  actualCount          Int       // 實際配置人數
+  // 台灣法規職安衛證照
+  certJiaYe            Int       @default(0) // 甲種職業安全衛生業務主管
+  certYiYe             Int       @default(0) // 乙種職業安全衛生業務主管
+  certBingYe           Int       @default(0) // 丙種職業安全衛生業務主管
+  certJiaAn            Int       @default(0) // 職業安全管理師 (甲安)
+  certJiaWei           Int       @default(0) // 職業衛生管理師 (甲衛)
+  certYiYuan           Int       @default(0) // 職業安全衛生管理員 (乙員)
+  certNurse            Int       @default(0) // 勞工健康服務護理人員
+  certFireManager      Int       @default(0) // 防火管理人
+  // 中國法規安全生產證照
+  certCnSeniorEngineer Int       @default(0) // 註冊安全工程師（高級）
+  certCnMidEngineer    Int       @default(0) // 註冊安全工程師（中級）
+  certCnJuniorEngineer Int       @default(0) // 註冊安全工程師（初級）
+  certCnSafetyB        Int       @default(0) // 安全生產考核合格證書 B 證（安全管理人員）
+  certCnSafetyC        Int       @default(0) // 安全生產考核合格證書 C 證（其他從業人員）
+  totalWorkManHours    Float?    // 當月工作總工時（FR/SR 分母）
+  submittedBy          String?   // 提交者信箱（稽核日誌）
+  voidedAt             DateTime? // 總處標記作廢時間
+  voidedBy             String?   // 標記作廢之總處管理員信箱
+  voidReason           String?   // 作廢原因
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  @@index([plantId, reportMonth])
+  @@index([voidedAt])
+}
+
+// 8. AuditLog: 稽核日誌（記錄系統管理與業務異動操作）
+model AuditLog {
+  id          String   @id @default(cuid())
+  action      String   // CREATE / UPDATE / DELETE / SYSTEM
+  entity      String   // 操作對象（UserPermission / HazardInspection ...）
+  entityId    String   // 被操作紀錄的 ID
+  performedBy String   // 執行者信箱
+  before      String?  // 變更前 JSON（可空）
+  after       String?  // 變更後 JSON（可空）
+  ipAddress   String?  // IP 位址
+  createdAt   DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([performedBy])
+  @@index([createdAt])
+}
+
+// 9. WeeklyReportConfirmation: 每週零通報簽認（區分「本週無新增案件」與「漏報」）
+model WeeklyReportConfirmation {
+  id          String   @id @default(cuid())
+  plantId     String
+  reportYear  Int
+  reportWeek  Int
+  module      String   // hazard / contractor / training / incident
+  confirmedBy String
+  confirmedAt DateTime @default(now())
+
+  @@unique([plantId, reportYear, reportWeek, module])
+  @@index([reportYear, reportWeek])
+  @@index([plantId, reportYear])
+}
